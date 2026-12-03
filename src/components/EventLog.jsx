@@ -22,6 +22,13 @@ function getTs(ev) {
   return ev.timestamp ?? Date.now()
 }
 
+// 지명 변환 실패 시 저장되는 '위도 … 경도 …' 문자열은 지명으로 보지 않음
+function getPlaceName(ev) {
+  const name = ev.placeName?.trim()
+  if (!name || name.startsWith('위도 ')) return null
+  return name
+}
+
 function groupByDate(events) {
   const map = new Map()
   for (const ev of events) {
@@ -70,11 +77,13 @@ export default function EventLog() {
               const cfg = TYPE_STYLE[ev.type]
               if (!cfg) return null
               const ts  = getTs(ev)
+              const place     = getPlaceName(ev)
+              const hasCoords = ev.lat !== undefined && ev.lon !== undefined
 
               return (
                 <div key={ev.id ?? ts} className={`border rounded-xl px-3 py-2.5 ${cfg.bg}`}>
                   {/* 타입 + 시각 */}
-                  <div className="flex items-center justify-between mb-1.5">
+                  <div className="flex items-center justify-between mb-1">
                     <span className="flex items-center gap-1.5 text-sm font-semibold">
                       <span className={`w-1.5 h-1.5 rounded-full ${cfg.dot}`} />
                       {cfg.emoji} {cfg.label}
@@ -84,39 +93,27 @@ export default function EventLog() {
                     </span>
                   </div>
 
-                  {/* 속도 · 위도 · 경도 */}
-                  <div className="grid grid-cols-3 gap-x-3 text-xs">
-                    {ev.speedKmh !== undefined && (
-                      <div>
-                        <div className="text-slate-600">속도</div>
-                        <div className="text-slate-300 tabular-nums font-medium">
-                          {Number(ev.speedKmh).toFixed(1)} km/h
-                        </div>
-                      </div>
-                    )}
-                    {ev.lat !== undefined && (
-                      <div>
-                        <div className="text-slate-600">위도</div>
-                        <div className="text-slate-400 tabular-nums">
-                          {Number(ev.lat).toFixed(5)}
-                        </div>
-                      </div>
-                    )}
-                    {ev.lon !== undefined && (
-                      <div>
-                        <div className="text-slate-600">경도</div>
-                        <div className="text-slate-400 tabular-nums">
-                          {Number(ev.lon).toFixed(5)}
-                        </div>
-                      </div>
+                  {/* 지명 */}
+                  {place && (
+                    <div className="text-sm text-slate-200">📍 {place}</div>
+                  )}
+
+                  {/* 속도 · 헬기장 · 좌표 */}
+                  <div className="flex items-center justify-between gap-2 text-xs mt-1">
+                    <span className="text-slate-300 tabular-nums font-medium">
+                      {ev.speedKmh !== undefined && `${Number(ev.speedKmh).toFixed(1)} km/h`}
+                      {ev.landingZone && (
+                        <span className="text-slate-500">
+                          {ev.speedKmh !== undefined && ' · '}{ev.landingZone}
+                        </span>
+                      )}
+                    </span>
+                    {hasCoords && (
+                      <span className="text-slate-500 tabular-nums shrink-0">
+                        {Number(ev.lat).toFixed(4)}, {Number(ev.lon).toFixed(4)}
+                      </span>
                     )}
                   </div>
-
-                  {ev.landingZone && (
-                    <div className="text-xs text-slate-400 mt-1.5">
-                      📍 {ev.landingZone}
-                    </div>
-                  )}
                 </div>
               )
             })}
