@@ -1,10 +1,13 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { useStore } from '../store.js'
 import { subscribePosition, subscribePath } from '../services/firebaseService.js'
 
 const GOOGLE_MAPS_KEY = 'AIzaSyDUZbBFwxDGhv0eJG0r2rnweKhfX_xerPk'
 
 const KMH_TO_KTS = 0.539957
+
+const MIN_MAP_HEIGHT = 300 // px, 아주 작은 화면에서도 유지할 최소 높이
+const MAP_BOTTOM_GAP = 16  // px, 하단 탭 바와의 간격 (main의 pb-4)
 
 // 예: 22.8 → "12KTS(23km/h)"
 function formatSpeed(kmh) {
@@ -35,23 +38,28 @@ export default function TrackingMap() {
   const googleReady = useGoogleMaps()
 
   const markerColor = useStore((s) => s.markerColor)
-  const flightStartAt = useStore((s) => s.flightStartAt)
-  const [now, setNow] = useState(Date.now())
 
-  useEffect(() => {
-    if (!flightStartAt) return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [flightStartAt])
-
-  function formatDuration(ms) {
-    const totalMin = Math.max(0, Math.floor(ms / 60000))
-    const h = String(Math.floor(totalMin / 60)).padStart(2, '0')
-    const m = String(totalMin % 60).padStart(2, '0')
-    return `${h}:${m}`
-  }
-
-  const elapsedMs = flightStartAt ? now - flightStartAt : 0
+  // 지도 높이: 지도 위쪽부터 하단 탭 바 바로 위까지 남은 공간을 채움
+  const [mapHeight, setMapHeight] = useState(null)
+  useLayoutEffect(() => {
+    function fit() {
+      const el = mapRef.current
+      if (!el) return
+      const top  = el.getBoundingClientRect().top + window.scrollY
+      const navH = document.querySelector('nav')?.offsetHeight ?? 0
+      const h    = Math.max(MIN_MAP_HEIGHT, Math.floor(window.innerHeight - top - navH - MAP_BOTTOM_GAP))
+      setMapHeight((prev) => (prev === h ? prev : h))
+    }
+    fit()
+    window.addEventListener('resize', fit)
+    // 상단 안내 줄(GPS 상태, 경고 등)이 생기거나 사라질 때 다시 계산
+    const ro = new ResizeObserver(fit)
+    ro.observe(document.body)
+    return () => {
+      window.removeEventListener('resize', fit)
+      ro.disconnect()
+    }
+  }, [])
 
   const [position,    setPosition]    = useState(null)
   const [path,        setPath]        = useState([])
@@ -179,25 +187,13 @@ export default function TrackingMap() {
       {/* 지도 */}
       <div
         ref={mapRef}
-        style={{ height: '60vh', borderRadius: 12, overflow: 'hidden', border: '1px solid #334155' }}
+        style={{
+          height:       mapHeight ?? '60vh',
+          borderRadius: 12,
+          overflow:     'hidden',
+          border:       '1px solid #334155',
+        }}
       />
-
-      {/* 경로 정보 */}
-      {(flightStartAt || path.length > 0) && (
-        <div className="card py-2 px-3 flex items-center">
-          <div className="flex-1">
-            <p className="text-xs text-slate-500">비행시간</p>
-            <p className="text-sm text-blue-300 font-medium tabular-nums">
-              {formatDuration(elapsedMs)}
-            </p>
-          </div>
-          <div className="w-px h-8 bg-slate-700 mx-3" />
-          <div className="flex-1 text-right">
-            <p className="text-xs text-slate-500">경로 포인트</p>
-            <p className="text-sm text-slate-300 font-medium">{path.length}개</p>
-          </div>
-        </div>
-      )}
     </div>
   )
 }
