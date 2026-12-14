@@ -55,6 +55,9 @@ export default function TrackingMap() {
     // 상단 안내 줄(GPS 상태, 경고 등)이 생기거나 사라질 때 다시 계산
     const ro = new ResizeObserver(fit)
     ro.observe(document.body)
+    // 안내 줄이 사라지면 body 크기는 그대로이고 main만 늘어나므로 함께 감시
+    const main = mapRef.current?.closest('main')
+    if (main) ro.observe(main)
     return () => {
       window.removeEventListener('resize', fit)
       ro.disconnect()
