@@ -71,7 +71,7 @@ export default function FlightStatus() {
         {/* 속도 대형 표시 */}
         <div className="text-center py-4">
           <div className="text-6xl font-bold tabular-nums leading-none">
-            {gpsPosition ? gpsPosition.speedKmh.toFixed(1) : '--'}
+            {gpsPosition?.speedKmh != null ? gpsPosition.speedKmh.toFixed(1) : '--'}
           </div>
           <div className="text-slate-400 mt-1 text-sm">km/h</div>
         </div>

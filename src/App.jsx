@@ -9,7 +9,7 @@ import {
   deleteExpiredEvents,
   resolveRole,
 } from './services/firebaseService.js'
-import { setupOfflineRecovery } from './services/notificationService.js'
+import { setupOfflineRecovery, flushEventQueue } from './services/notificationService.js'
 import { useStore } from './store.js'
 
 export default function App() {
@@ -36,6 +36,7 @@ export default function App() {
         setCurrentUser(fbUser, role)
         setUser(fbUser)
         deleteExpiredEvents().catch(console.error)
+        flushEventQueue().catch(console.error)   // 이전 실행에서 남은 미전송 이벤트 재전송
         unsubEvents = subscribeRecentEvents((events) => setEventLog(events))
       } else {
         setCurrentUser(null)

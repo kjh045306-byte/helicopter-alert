@@ -3,6 +3,7 @@ import { gpsService } from '../services/gpsService.js'
 import { flightMachine } from '../services/stateMachine.js'
 import { saveCurrentPosition, saveTrackingPoint, clearTrackingPath } from '../services/firebaseService.js'
 import { useStore } from '../store.js'
+import { createRecoveryRunner, isRecent } from '../utils/recovery.js'
 
 const GPS_SIGNAL_TIMEOUT_MS = 10_000
 const TRACKING_INTERVAL_MS  = 7_000
@@ -46,10 +47,15 @@ export function useGPS() {
     }
     rafRef.current = requestAnimationFrame(animLoop)
 
-    async function handleVisibility() {
+    // 화면 복귀 복구 — visibilitychange / pageshow / focus 가 연달아 와도 한 번만 실행한다
+    const recover = createRecoveryRunner(async () => {
       if (document.visibilityState !== 'visible' || !isActiveRef.current) return
-      gpsService.stop()
-      gpsService.start()
+
+      // 마지막 위치가 5초 이내면 감시가 살아 있으므로 재시작하지 않는다
+      if (!isRecent(lastGpsRef.current)) {
+        gpsService.stop()
+        gpsService.start()
+      }
       if (lastGpsRef.current !== null && Date.now() - lastGpsRef.current >= GPS_SIGNAL_TIMEOUT_MS) {
         setGpsSignalLost(true)
         setGpsError('GPS 신호 끊김')
@@ -59,14 +65,21 @@ export function useGPS() {
       if (!wakeLockRef.current) {
         await requestWakeLock(wakeLockRef)
       }
-    }
-    document.addEventListener('visibilitychange', handleVisibility)
+    })
+    const onVisibility = () => { if (document.visibilityState === 'visible') recover('visibilitychange') }
+    const onPageShow   = () => recover('pageshow')
+    const onFocus      = () => recover('focus')
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('pageshow', onPageShow)
+    window.addEventListener('focus', onFocus)
 
     return () => {
       unsubGPS()
       clearInterval(signalCheckInterval)
       if (rafRef.current) cancelAnimationFrame(rafRef.current)
-      document.removeEventListener('visibilitychange', handleVisibility)
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('pageshow', onPageShow)
+      window.removeEventListener('focus', onFocus)
     }
   }, [setGpsPosition, setGpsError, setGpsActive, setGpsSignalLost])
 
@@ -82,7 +95,9 @@ export function useGPS() {
     }
   }
 
-  async function startGPS() {
+  // keepPath: true면 이전 경로를 지우지 않는다 (자동 재개 / 비행 복원 시).
+  // 사용자가 새로 시작할 때만 경로를 삭제한다.
+  async function startGPS({ keepPath = false } = {}) {
     const ok = gpsService.start()
     setGpsActive(ok)
     isActiveRef.current = ok
@@ -91,10 +106,10 @@ export function useGPS() {
       return
     }
 
-    // 이전 경로 삭제 후 추적 시작
-    await clearTrackingPath()
+    // 새로 시작할 때만 이전 경로 삭제
+    if (!keepPath) await clearTrackingPath()
 
-    // 10초마다 위치 저장
+    // 7초마다 위치 저장
     trackingTimerRef.current = setInterval(() => {
       const pos = gpsService.lastPosition
       if (pos && isActiveRef.current) {

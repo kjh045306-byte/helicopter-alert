@@ -59,20 +59,35 @@ function eventsCol() {
   return collection(db, 'flight_events')
 }
 
+// 이벤트 id를 문서 id로 사용한다. 같은 이벤트를 재전송해도 문서가 중복 생성되지 않는다.
+// (이미 저장된 문서에 다시 쓰면 규칙상 update 거부 → 문서가 있으면 성공으로 처리)
 export async function saveEvent(eventData) {
   const uid   = auth?.currentUser?.uid
   const email = auth?.currentUser?.email
   if (!db || !uid) throw new Error('Firestore 미초기화 또는 미인증')
+  const { id, ...rest } = eventData
+  if (!id) throw new Error('이벤트 id가 없습니다')
   const expireAt = Timestamp.fromDate(
     new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)
   )
-  return addDoc(eventsCol(), {
-    ...eventData,
-    uid,
-    email,
-    createdAt: serverTimestamp(),
-    expireAt,
-  })
+  // Firestore는 undefined 값을 허용하지 않는다
+  const body = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined))
+  const ref  = doc(db, 'flight_events', id)
+  try {
+    await setDoc(ref, {
+      ...body,
+      uid,
+      email,
+      createdAt: serverTimestamp(),
+      expireAt,
+    })
+  } catch (e) {
+    if (e?.code === 'permission-denied') {
+      const exists = await getDocFromServer(ref).then((s) => s.exists()).catch(() => false)
+      if (exists) return
+    }
+    throw e
+  }
 }
 
 export async function deleteExpiredEvents() {
@@ -193,6 +208,29 @@ export async function registerFCMToken(role) {
 export function onForegroundMessage(callback) {
   if (!messaging) return () => {}
   return onMessage(messaging, callback)
+}
+
+// ── 비행 상태 (앱 재시작 후 복원용) ───────────────────────────
+
+const flightRef = () => doc(db, 'heli_status', 'flight')
+
+export async function saveFlightDoc(record) {
+  if (!db || !auth?.currentUser) return
+  await setDoc(flightRef(), { ...record, updatedAt: serverTimestamp() })
+}
+
+// 서버에서 직접 읽는다. 없으면 null, 읽기 실패 시 오류를 던진다.
+export async function getFlightDocFromServer() {
+  if (!db) throw new Error('Firestore 미초기화')
+  const snap = await getDocFromServer(flightRef())
+  return snap.exists() ? snap.data() : null
+}
+
+// 내 uid의 기록일 때만 삭제한다 (다른 조종사의 비행 기록은 건드리지 않음)
+export async function deleteFlightDoc(uid) {
+  if (!db) return
+  const snap = await getDocFromServer(flightRef())
+  if (snap.exists() && snap.data().uid === uid) await deleteDoc(flightRef())
 }
 
 // 다른 사용자의 하트비트가 이 시간 이내면 잠금이 유효한 것으로 본다

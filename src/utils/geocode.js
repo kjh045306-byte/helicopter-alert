@@ -4,6 +4,7 @@
 // ============================================================
 
 const NOMINATIM = 'https://nominatim.openstreetmap.org/reverse'
+const GEOCODE_TIMEOUT_MS = 3_000   // 지연되면 좌표 문자열로 대체 (알림 전송을 막지 않음)
 
 // Nominatim address 객체 → 한국어 지명 문자열
 function formatAddress(addr) {
@@ -34,10 +35,13 @@ function fallback(lat, lon) {
 }
 
 export async function reverseGeocode(lat, lon) {
+  const ctrl  = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), GEOCODE_TIMEOUT_MS)
   try {
     const url = `${NOMINATIM}?lat=${lat}&lon=${lon}&format=json`
     const res = await fetch(url, {
       headers: { 'Accept-Language': 'ko' },
+      signal:  ctrl.signal,
     })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
 
@@ -46,5 +50,7 @@ export async function reverseGeocode(lat, lon) {
   } catch (e) {
     console.warn('[Geocode] 변환 실패:', e.message)
     return fallback(lat, lon)
+  } finally {
+    clearTimeout(timer)
   }
 }

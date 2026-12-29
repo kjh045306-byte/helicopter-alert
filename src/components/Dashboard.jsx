@@ -14,6 +14,7 @@ import {
   getGpsSessionFromServer,
   GPS_SESSION_STALE_MS,
 } from '../services/firebaseService.js'
+import { tryRestoreFlight, clearFlightState } from '../services/flightStateStore.js'
 
 const TABS = [
   { id: 'status', label: '상태',    icon: '📡' },
@@ -50,7 +51,7 @@ export default function Dashboard() {
     if (activeGpsSession?.uid !== myUid || !activeGpsSession?.active) return
     const last = activeGpsSession.lastActiveAt?.toMillis?.()
     if (last != null && Date.now() - last >= GPS_SESSION_STALE_MS) return
-    handleStartGPS()
+    handleStartGPS({ auto: true })
   }, [activeGpsSession, myUid, isPilot, gpsActive])
 
   // 다른 조종사가 잠금을 인수하면 이 기기의 GPS 감지를 즉시 중지한다.
@@ -66,6 +67,7 @@ export default function Dashboard() {
         if (!session?.active || !session.uid || session.uid === myUid) return
         userStoppedRef.current = true
         stopGPS()
+        clearFlightState(myUid).catch(console.error)
         setNotice('다른 조종사가 GPS를 인수하여 중지되었습니다')
       })
       .catch((e) => console.warn('[GPS 잠금] 소유자 확인 실패:', e.message))
@@ -81,6 +83,11 @@ export default function Dashboard() {
       console.error(e)
     }
     stopGPS()
+    try {
+      if (myUid) await clearFlightState(myUid)
+    } catch (e) {
+      console.error(e)
+    }
   }
 
   useEffect(() => {
@@ -98,7 +105,8 @@ export default function Dashboard() {
     (Date.now() - activeGpsSession.lastActiveAt.toMillis()) < 2 * 60 * 1000
 
   // 잠금을 먼저 획득한 뒤 GPS를 시작한다 (다른 사용자가 사용 중이면 시작하지 않음)
-  async function handleStartGPS() {
+  // opts.auto: 새로고침 후 자동 재개 (이전 경로를 유지한다)
+  async function handleStartGPS(opts = {}) {
     if (startingRef.current) return
     startingRef.current = true
     try {
@@ -115,7 +123,17 @@ export default function Dashboard() {
         }
       }
       userStoppedRef.current = false
-      await startGPS()
+
+      // 앱 재시작 전에 비행 중이었다면 상태를 복원한다 (이륙 알림은 다시 보내지 않음)
+      let restored = false
+      if (myUid) {
+        try {
+          restored = await tryRestoreFlight(myUid, () => window.confirm('이전 비행을 이어서 기록할까요?'))
+        } catch (e) {
+          console.error(e)
+        }
+      }
+      await startGPS({ keepPath: opts.auto === true || restored })
     } finally {
       startingRef.current = false
     }
@@ -131,6 +149,8 @@ export default function Dashboard() {
       console.error(e)
     } finally {
       await stopGPS()
+      // 사용자가 직접 중지하면 저장된 비행 상태를 정리한다
+      if (myUid) await clearFlightState(myUid).catch(console.error)
     }
   }
 
@@ -144,7 +164,7 @@ export default function Dashboard() {
           <span className="text-2xl">🚁</span>
           <div>
             <h1 className="font-bold text-sm leading-tight">헬리콥터 이착륙 알림</h1>
-            <p className="text-xs text-slate-500">HeliAlert v3.0.5</p>
+            <p className="text-xs text-slate-500">HeliAlert v3.1.0</p>
           </div>
         </div>
         <button
@@ -207,7 +227,7 @@ export default function Dashboard() {
                     <p className="text-slate-400 text-sm mb-4">
                       GPS 감지를 시작하면 이착륙을 자동으로 감지합니다
                     </p>
-                    <button onClick={handleStartGPS} className="btn-primary">
+                    <button onClick={() => handleStartGPS()} className="btn-primary">
                       GPS 감지 시작
                     </button>
                   </>

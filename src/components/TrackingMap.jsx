@@ -11,7 +11,8 @@ const MAP_BOTTOM_GAP = 16  // px, 하단 탭 바와의 간격 (main의 pb-4)
 
 // 예: 22.8 → "12KTS(23km/h)"
 function formatSpeed(kmh) {
-  const v = Number(kmh ?? 0)
+  if (kmh == null) return '--'   // 속도를 알 수 없음
+  const v = Number(kmh)
   return `${Math.round(v * KMH_TO_KTS)}KTS(${Math.round(v)}km/h)`
 }
 
